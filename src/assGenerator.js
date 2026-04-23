@@ -1594,7 +1594,7 @@ function generateDetailedDashboardEvents(seiData, startTimeMs, endTimeMs, option
 
   // Detailed layout: vertical panel that fits within the video frame
   const dashWidth = Math.min(Math.round(1920 * sizeMultiplier * 0.50), playResX - 80);
-  const numRows = 9; // Speed, Gear, Steering, Accel, Brake, Blinkers, Autopilot, GPS, Acceleration
+  const numRows = 10; // Date/Time, Speed, Gear, Steering, Accel, Brake, Blinkers, Autopilot, GPS, Acceleration
   // Calculate row height to fit within 80% of video height
   const maxHeight = Math.round(playResY * 0.80);
   const rowHeight = Math.min(Math.round(dashWidth * 0.16), Math.floor(maxHeight / (numRows + 1)));
@@ -1655,6 +1655,24 @@ function generateDetailedDashboardEvents(seiData, startTimeMs, endTimeMs, option
     return closest?.sei || null;
   }
 
+  // Convert video time to actual recording timestamp for display
+  function convertVideoTimeToTimestamp(videoTimeMs) {
+    if (!segments || segments.length === 0) return videoTimeMs;
+    for (let i = 0; i < segments.length; i++) {
+      const segStart = (cumStarts[i] || 0) * 1000;
+      const segDuration = (segments[i]?.durationSec || 60) * 1000;
+      const segEnd = segStart + segDuration;
+      if (videoTimeMs >= segStart && videoTimeMs < segEnd) {
+        const segmentTimestamp = segments[i]?.timestamp;
+        if (segmentTimestamp) {
+          const offsetInSegment = videoTimeMs - segStart;
+          return segmentTimestamp + offsetInSegment;
+        }
+      }
+    }
+    return videoTimeMs;
+  }
+
   // Track previous state for change detection
   let prevState = null;
   let eventStartFrame = 0;
@@ -1677,6 +1695,9 @@ function generateDetailedDashboardEvents(seiData, startTimeMs, endTimeMs, option
   for (let frame = 0; frame <= totalFrames; frame++) {
     const currentTimeMs = startTimeMs + (frame * frameTimeMs);
     const sei = findSeiAtTime(currentTimeMs);
+    const actualTimestampMs = convertVideoTimeToTimestamp(currentTimeMs);
+    const displayTime = formatDisplayTime(actualTimestampMs, timeFormat);
+    const displayDate = formatDisplayDate(actualTimestampMs, dateFormat);
 
     // Extract telemetry values
     const mps = Math.abs(getSeiValue(sei, 'vehicleSpeedMps', 'vehicle_speed_mps') || 0);
@@ -1741,7 +1762,8 @@ function generateDetailedDashboardEvents(seiData, startTimeMs, endTimeMs, option
       apActive, apDisplayText, brakeApplied, accelPct,
       steeringAngle: Math.round(steeringAngle * 10) / 10,
       latStr, lonStr, headingStr,
-      gForceXStr, gForceYStr
+      gForceXStr, gForceYStr,
+      displayTime, displayDate
     });
 
     // Emit events when state changes or at end
@@ -1754,7 +1776,7 @@ function generateDetailedDashboardEvents(seiData, startTimeMs, endTimeMs, option
 
         // === Background Panel ===
         events.push(dialogueLine(0, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an7\\pos(0,0)\\bord1\\shad0\\1c&H282828&\\3c&H404040&\\1a&H30&\\p1}` +
+          `{\\an7\\pos(0,0)\\bord1\\shad0\\1c&H282828&\\3c&H404040&\\1a&H10&\\p1}` +
           `m ${panelLeft + r} ${panelTop} ` +
           `l ${panelRight - r} ${panelTop} ` +
           `b ${panelRight} ${panelTop} ${panelRight} ${panelTop + r} ${panelRight} ${panelTop + r} ` +
@@ -1766,43 +1788,61 @@ function generateDetailedDashboardEvents(seiData, startTimeMs, endTimeMs, option
           `b ${panelLeft} ${panelTop} ${panelLeft + r} ${panelTop} ${panelLeft + r} ${panelTop}{\\p0}`
         ));
 
-        // === Row 0: Speed ===
+        // === Row 0: Date / Time ===
         const row0Y = getRowY(0);
-        // Label (centered)
+        // Label (left)
         events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an4\\pos(${contentLeft},${row0Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.speed}`
+          `{\\an4\\pos(${contentLeft},${row0Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.dateTime || 'Date / Time'}`
         ));
-        // Large speed value centered
+        // Date (centered, above midline)
+        const dateFontSize = Math.round(smallFontSize * 1.1);
         events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an6\\pos(${centerX},${row0Y + rowHeight * 0.55})\\bord0\\shad0\\fs${largeFontSize}\\1c&H00CC44&\\b1}${prev.primarySpeed}`
+          `{\\an5\\pos(${centerX},${row0Y + rowHeight * 0.42})\\bord0\\shad0\\fs${dateFontSize}\\1c&HFFFFFF&\\b1}${prev.displayDate}`
         ));
-        // Unit label to the right of speed number
+        // Time (centered, below midline)
         events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an4\\pos(${centerX + Math.round(fontSize * 0.3)},${row0Y + rowHeight * 0.55})\\bord0\\shad0\\fs${smallFontSize}\\1c&HA0A0A0&}${primaryUnit}`
+          `{\\an5\\pos(${centerX},${row0Y + rowHeight * 0.72})\\bord0\\shad0\\fs${smallFontSize}\\1c&HA0A0A0&}${prev.displayTime}`
         ));
 
         drawSectionSep(startAssTime, endAssTime, row0Y + rowHeight);
 
-        // === Row 1: Gear ===
+        // === Row 1: Speed ===
         const row1Y = getRowY(1);
+        // Label (centered)
         events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an4\\pos(${contentLeft},${row1Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.gear}`
+          `{\\an4\\pos(${contentLeft},${row1Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.speed}`
         ));
+        // Large speed value centered
         events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an5\\pos(${centerX},${row1Y + rowHeight * 0.58})\\bord0\\shad0\\fs${Math.round(fontSize * 1.5)}\\1c&HFFFFFF&\\b1}${prev.gearText}`
+          `{\\an6\\pos(${centerX},${row1Y + rowHeight * 0.55})\\bord0\\shad0\\fs${largeFontSize}\\1c&H00CC44&\\b1}${prev.primarySpeed}`
+        ));
+        // Unit label to the right of speed number
+        events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
+          `{\\an4\\pos(${centerX + Math.round(fontSize * 0.3)},${row1Y + rowHeight * 0.55})\\bord0\\shad0\\fs${smallFontSize}\\1c&HA0A0A0&}${primaryUnit}`
         ));
 
         drawSectionSep(startAssTime, endAssTime, row1Y + rowHeight);
 
-        // === Row 2: Steering ===
+        // === Row 2: Gear ===
         const row2Y = getRowY(2);
         events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an4\\pos(${contentLeft},${row2Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.steering}`
+          `{\\an4\\pos(${contentLeft},${row2Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.gear}`
+        ));
+        events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
+          `{\\an5\\pos(${centerX},${row2Y + rowHeight * 0.58})\\bord0\\shad0\\fs${Math.round(fontSize * 1.5)}\\1c&HFFFFFF&\\b1}${prev.gearText}`
+        ));
+
+        drawSectionSep(startAssTime, endAssTime, row2Y + rowHeight);
+
+        // === Row 3: Steering ===
+        const row3Y = getRowY(3);
+        events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
+          `{\\an4\\pos(${contentLeft},${row3Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.steering}`
         ));
         // Horizontal layout: icon on left, angle text on right
         const steerIconRadius = Math.round(iconSize * 0.45);
         const steerWheelX = Math.round(centerX - dashWidth * 0.10);
-        const steerWheelY = Math.round(row2Y + rowHeight * 0.50);
+        const steerWheelY = Math.round(row3Y + rowHeight * 0.50);
         const steerScale = iconSize / 446.5 * 0.55;
         const steerAngleAss = -(prev.steeringAngle || 0);
         const steerColor = prev.apActive ? '&HFF4800&' : '&H707070&';
@@ -1823,21 +1863,21 @@ function generateDetailedDashboardEvents(seiData, startTimeMs, endTimeMs, option
           `{\\an4\\pos(${steerTextX},${steerWheelY})\\bord0\\shad0\\fs${Math.round(fontSize * 1.3)}\\1c&H00CC44&\\b1}${steerAngleDisplay}`
         ));
 
-        drawSectionSep(startAssTime, endAssTime, row2Y + rowHeight);
+        drawSectionSep(startAssTime, endAssTime, row3Y + rowHeight);
 
-        // === Row 3: Accelerator ===
-        const row3Y = getRowY(3);
+        // === Row 4: Accelerator ===
+        const row4Y = getRowY(4);
         events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an4\\pos(${contentLeft},${row3Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.accelerator}`
+          `{\\an4\\pos(${contentLeft},${row4Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.accelerator}`
         ));
         // Percentage value
         events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an5\\pos(${centerX},${row3Y + rowHeight * 0.40})\\bord0\\shad0\\fs${Math.round(fontSize * 1.3)}\\1c&H00CC44&\\b1}${prev.accelPct}`
+          `{\\an5\\pos(${centerX},${row4Y + rowHeight * 0.40})\\bord0\\shad0\\fs${Math.round(fontSize * 1.3)}\\1c&H00CC44&\\b1}${prev.accelPct}`
         ));
         // Horizontal bar background
         const barLeft = Math.round(contentLeft);
         const barRight = Math.round(contentRight);
-        const barY = Math.round(row3Y + rowHeight * 0.68);
+        const barY = Math.round(row4Y + rowHeight * 0.68);
         const barHeight = Math.max(4, Math.round(rowHeight * 0.10));
         events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
           `{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H404040&\\p1}` +
@@ -1852,30 +1892,30 @@ function generateDetailedDashboardEvents(seiData, startTimeMs, endTimeMs, option
           ));
         }
 
-        drawSectionSep(startAssTime, endAssTime, row3Y + rowHeight);
+        drawSectionSep(startAssTime, endAssTime, row4Y + rowHeight);
 
-        // === Row 4: Brake ===
-        const row4Y = getRowY(4);
+        // === Row 5: Brake ===
+        const row5Y = getRowY(5);
         events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an4\\pos(${contentLeft},${row4Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.brake}`
+          `{\\an4\\pos(${contentLeft},${row5Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.brake}`
         ));
         const brakeText = prev.brakeApplied ? brakeStates.on : brakeStates.off;
         const brakeColor = prev.brakeApplied ? '&H0000FF&' : '&HFFFFFF&';
         events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an5\\pos(${centerX},${row4Y + rowHeight * 0.58})\\bord0\\shad0\\fs${Math.round(fontSize * 1.3)}\\1c${brakeColor}\\b1}${brakeText}`
+          `{\\an5\\pos(${centerX},${row5Y + rowHeight * 0.58})\\bord0\\shad0\\fs${Math.round(fontSize * 1.3)}\\1c${brakeColor}\\b1}${brakeText}`
         ));
 
-        drawSectionSep(startAssTime, endAssTime, row4Y + rowHeight);
+        drawSectionSep(startAssTime, endAssTime, row5Y + rowHeight);
 
-        // === Row 5: Blinkers ===
-        const row5Y = getRowY(5);
+        // === Row 6: Blinkers ===
+        const row6Y = getRowY(6);
         events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an4\\pos(${contentLeft},${row5Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.blinkers}`
+          `{\\an4\\pos(${contentLeft},${row6Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.blinkers}`
         ));
         // Left arrow
         const arrowScale = iconSize / 100 * 0.42;
         const leftArrowX = Math.round(centerX - dashWidth * 0.14);
-        const leftArrowY = Math.round(row5Y + rowHeight * 0.58);
+        const leftArrowY = Math.round(row6Y + rowHeight * 0.58);
         const leftColor = prev.leftBlinkVisible ? '&H22C55E&' : '&H505050&';
         events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
           `{\\an7\\pos(${leftArrowX},${leftArrowY})\\bord0\\shad0\\1c${leftColor}\\p1}` +
@@ -1890,48 +1930,48 @@ function generateDetailedDashboardEvents(seiData, startTimeMs, endTimeMs, option
           drawRightArrow(arrowScale) + `{\\p0}`
         ));
 
-        drawSectionSep(startAssTime, endAssTime, row5Y + rowHeight);
+        drawSectionSep(startAssTime, endAssTime, row6Y + rowHeight);
 
-        // === Row 6: Autopilot ===
-        const row6Y = getRowY(6);
+        // === Row 7: Autopilot ===
+        const row7Y = getRowY(7);
         events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an4\\pos(${contentLeft},${row6Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.autopilot}`
+          `{\\an4\\pos(${contentLeft},${row7Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.autopilot}`
         ));
         const apColor = prev.apActive ? '&HFF4800&' : '&HFFFFFF&';
         events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an5\\pos(${centerX},${row6Y + rowHeight * 0.58})\\bord0\\shad0\\fs${Math.round(fontSize * 1.3)}\\1c${apColor}\\b1}${prev.apDisplayText}`
-        ));
-
-        drawSectionSep(startAssTime, endAssTime, row6Y + rowHeight);
-
-        // === Row 7: GPS ===
-        const row7Y = getRowY(7);
-        events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an4\\pos(${contentLeft},${row7Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.gps}`
-        ));
-        // Coordinates
-        const gpsText = `${prev.latStr}, ${prev.lonStr}`;
-        events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an5\\pos(${centerX},${row7Y + rowHeight * 0.42})\\bord0\\shad0\\fs${smallFontSize}\\1c&HCCCCCC&}${gpsText}`
-        ));
-        // Heading
-        events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an5\\pos(${centerX},${row7Y + rowHeight * 0.68})\\bord0\\shad0\\fs${smallFontSize}\\1c&HA0A0A0&}${labels.heading}: ${prev.headingStr}`
+          `{\\an5\\pos(${centerX},${row7Y + rowHeight * 0.58})\\bord0\\shad0\\fs${Math.round(fontSize * 1.3)}\\1c${apColor}\\b1}${prev.apDisplayText}`
         ));
 
         drawSectionSep(startAssTime, endAssTime, row7Y + rowHeight);
 
-        // === Row 8: G-Force ===
+        // === Row 8: GPS ===
         const row8Y = getRowY(8);
         events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an4\\pos(${contentLeft},${row8Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.gForce}`
+          `{\\an4\\pos(${contentLeft},${row8Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.gps}`
+        ));
+        // Coordinates
+        const gpsText = `${prev.latStr}, ${prev.lonStr}`;
+        events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
+          `{\\an5\\pos(${centerX},${row8Y + rowHeight * 0.42})\\bord0\\shad0\\fs${smallFontSize}\\1c&HCCCCCC&}${gpsText}`
+        ));
+        // Heading
+        events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
+          `{\\an5\\pos(${centerX},${row8Y + rowHeight * 0.68})\\bord0\\shad0\\fs${smallFontSize}\\1c&HA0A0A0&}${labels.heading}: ${prev.headingStr}`
+        ));
+
+        drawSectionSep(startAssTime, endAssTime, row8Y + rowHeight);
+
+        // === Row 9: G-Force ===
+        const row9Y = getRowY(9);
+        events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
+          `{\\an4\\pos(${contentLeft},${row9Y + rowPadding})\\bord0\\shad0\\fs${labelFontSize}\\1c&H909090&}${labels.gForce}`
         ));
         const accelFontSz = Math.round(smallFontSize);
         events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an5\\pos(${centerX},${row8Y + rowHeight * 0.42})\\bord0\\shad0\\fs${accelFontSz}\\1c&HCCCCCC&}${labels.lateral}:  ${prev.gForceXStr} G`
+          `{\\an5\\pos(${centerX},${row9Y + rowHeight * 0.42})\\bord0\\shad0\\fs${accelFontSz}\\1c&HCCCCCC&}${labels.lateral}:  ${prev.gForceXStr} G`
         ));
         events.push(dialogueLine(1, startAssTime, endAssTime, 'DetailedDash',
-          `{\\an5\\pos(${centerX},${row8Y + rowHeight * 0.68})\\bord0\\shad0\\fs${accelFontSz}\\1c&HCCCCCC&}${labels.longitudinal}:  ${prev.gForceYStr} G`
+          `{\\an5\\pos(${centerX},${row9Y + rowHeight * 0.68})\\bord0\\shad0\\fs${accelFontSz}\\1c&HCCCCCC&}${labels.longitudinal}:  ${prev.gForceYStr} G`
         ));
       }
 
